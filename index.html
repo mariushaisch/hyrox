@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hyrox-Plan</title>
+<meta name="claude:search" content="Trainingsplaner und Tagebuch für die Vorbereitung auf ein Hyrox-Rennen. Wochenplan bis zum Renntag, Einheiten abhaken und verschieben, Stationszeiten testen, Zielzeit hochrechnen und Läufe aus einem Garmin-CSV-Export einlesen.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Nur dunkel: Graphit, ein kühler Akzent, Haarlinien. Countdown oben, Woche zuerst. */
+:root{--bg:#0f1113;--card:#171a1e;--field:#1d2126;--ink:#e8eaed;--mute:#939ba5;--line:#2a2f36;--acc:#ffb020;--accDim:#8a621a;--ok:#35d98a;--alert:#ff5d4d;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif}
+.wrap{max-width:780px;margin:0 auto;padding-inline:16px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:14px}
+.cal>b{font-weight:500;font-size:13px;color:var(--mute);text-align:center}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:92px;padding:4px;display:flex;flex-direction:column;gap:3px}
+.tile.out{opacity:.4}.tile.today{border-color:var(--acc)}
+.tile>span{font-size:12px;color:var(--mute)}.tile.today>span{color:var(--acc);font-weight:600}
+.chip{width:100%;text-align:start;border:0;border-left:3px solid var(--k,var(--mute));background:var(--field);border-radius:4px;padding:4px 5px;font-size:12px;line-height:1.25;cursor:pointer;overflow:hidden;overflow-wrap:anywhere;hyphens:auto}
+.chip.run1,.chip.run2{--k:var(--acc)}.chip.str,.chip.str2{--k:#6fa8ff}.chip.kurs{--k:#ff7a2f}.chip.f45{--k:#b48cff}.chip.hyr{--k:#ff7a2f}.chip.race{--k:var(--alert)}.chip.ga{--k:var(--ok);background:none;color:var(--mute)}
+.chip.done{--k:var(--ok);background:#173527}
+.kpi{border-left:4px solid var(--line)}.kpi.l0{border-left-color:var(--ok)}.kpi.l1{border-left-color:var(--acc)}.kpi.l2{border-left-color:var(--alert)}
+.kpi b{display:block;font:600 34px "Barlow Condensed",sans-serif}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}.kpis .card{margin:0}
+#verdict{display:block;width:100%;text-align:start;margin-top:16px;cursor:pointer}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(92vw,460px);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog p{white-space:pre-line}
+@media(max-width:560px){.cal{gap:2px}.tile{min-height:74px;padding:2px}.chip{font-size:10px;padding:3px 2px;border-left-width:2px}}
+h1,h2,h3,.big{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:26px;margin:32px 0 14px}
+h3{font-size:21px}
+header{border-bottom:1px solid var(--line);padding-top:28px}
+.count{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.count .big{font-size:clamp(64px,18vw,96px);font-variant-numeric:tabular-nums;color:var(--acc)}
+.count h1{font-size:22px;color:var(--mute)}
+header p{margin:0;color:var(--mute)}
+nav{display:flex;gap:4px;margin-top:18px;overflow-x:auto}
+nav button{flex:1 0 auto;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:12px 10px;font:500 15px Barlow,sans-serif;cursor:pointer}
+nav button:hover{color:var(--ink)}
+nav button[aria-current=page]{color:var(--acc);border-bottom-color:var(--acc)}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:9px 10px}
+textarea{min-height:64px}
+.btn{min-height:42px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:transparent;font-weight:500;cursor:pointer}
+.btn:hover{border-color:var(--acc)}
+.btn.main{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:600}
+.btn:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label{display:block;font-size:14px;color:var(--mute);font-weight:500}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.row>label{flex:1 1 130px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:10px}
+.mute{color:var(--mute)}
+.note{border-left:2px solid var(--acc);padding:10px 14px;background:var(--card);margin-top:16px;color:var(--mute)}
+[hidden]{display:none!important}
+.weeknav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:26px}
+.weeknav h2{margin:0;text-align:center}
+#eta{color:var(--acc)}
+.prog{height:5px;background:var(--line);margin:14px 0 8px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--ok)}
+.sess{display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;align-items:start}
+.tick{width:36px;height:36px;border-radius:50%;border:1.5px solid #4a525c;background:none;font:600 18px Barlow,sans-serif;cursor:pointer}
+.done .tick{background:var(--ok);border-color:var(--ok);color:var(--bg)}
+.done h3{color:var(--mute)}
+.sess.done{border-color:var(--ok)}
+.sess[data-id=race]{border-color:var(--alert)}
+.sess[data-id=race] .day,.sess[data-id=race] h3{color:var(--alert)}
+.day{font-weight:500;color:var(--acc);font-size:14px}
+.sess p{margin:4px 0;white-space:pre-line;color:#c3c8ce}
+details summary{cursor:pointer;font-weight:500;font-size:14px;padding:6px 0;color:var(--mute)}
+details .row{margin-bottom:10px}
+.strip{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin-bottom:14px}
+.strip span{height:28px;border-radius:4px;border:1px solid var(--line);display:grid;place-items:center;color:var(--mute);font:600 15px "Barlow Condensed",sans-serif}
+.strip span.has{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.st{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.st b{display:block;font-weight:600}.st small{color:var(--mute)}
+.phase{display:grid;grid-template-columns:74px minmax(0,1fr) auto;gap:10px;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 0;cursor:pointer}
+.phase.now{font-weight:600;box-shadow:inset 3px 0 0 var(--acc);padding-left:10px;color:var(--acc)}
+.bars{display:flex;align-items:end;gap:4px;height:120px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;height:100%;font-size:12px;color:var(--mute)}
+.bars i{display:block;width:100%;background:var(--accDim);border-radius:2px 2px 0 0}
+ul.acts{list-style:none;padding:0;margin:0}
+ul.acts li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+main{padding-bottom:48px}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="count"><span class="big" id="days">–</span><h1>Tage bis zum Hyrox</h1></div>
+  <p id="sub">Lade …</p>
+  <nav aria-label="Bereiche">
+   <button type="button" data-v="kalender">Kalender</button>
+   <button type="button" data-v="analyse">Analyse</button>
+   <button type="button" data-v="woche">Woche</button>
+   <button type="button" data-v="plan">Plan</button>
+   <button type="button" data-v="stationen">Stationen</button>
+  </nav>
+ </div>
+</header>
+<main class="wrap">
+ <p class="note" id="msg" hidden></p>
+ <div id="asks" aria-live="polite"></div>
+ <section id="v-kalender">
+  <button type="button" class="card kpi" id="verdict" hidden></button>
+  <div class="weeknav">
+   <button type="button" class="btn" id="mprev" aria-label="Vorheriger Monat">‹</button>
+   <h2 id="mtitle"></h2>
+   <button type="button" class="btn" id="mnext" aria-label="Nächster Monat">›</button>
+  </div>
+  <div class="cal" id="cal" lang="de"></div>
+  <dialog id="dlg" aria-labelledby="d_title"><div class="day" id="d_day"></div><h3 id="d_title"></h3><p id="d_text"></p>
+   <div class="row"><button type="button" class="btn main" id="d_done">Erledigt</button><button type="button" class="btn" id="d_edit">Eintragen oder ändern</button><button type="button" class="btn" id="d_close">Schließen</button></div></dialog>
+ </section>
+ <section id="v-analyse" hidden>
+  <h2>Geht es in die richtige Richtung?</h2>
+  <div class="card kpi" id="overall"></div>
+  <div class="kpis" id="kpis"></div>
+  <p class="mute" id="gstat" style="font-size:14px">Noch kein Garmin-Abgleich.</p>
+  <h2>Trainingsstunden pro Woche</h2>
+  <div class="bars" id="hours"></div>
+  <p class="mute" style="font-size:14px">Grün = gut, Bernstein = beobachten, Rot = handeln. Die Schwellen sind Faustregeln, keine medizinische Bewertung. Puls-Auswertung nutzt den Durchschnitt je Aktivität.</p>
+ </section>
+ <section id="v-woche" hidden>
+  <div class="card" id="start" hidden style="margin-top:16px">
+   <h3>Plan erstellen</h3>
+   <p class="mute" style="margin:6px 0 10px">Unten siehst du schon eine Vorschau. Trag deinen Renntag ein, dann wird der Plan gespeichert und du kannst abhaken.</p>
+   <div class="row">
+    <label>Renntag<input type="date" id="s_race"></label>
+    <label>Einheiten pro Woche<select id="s_n"><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option></select></label>
+    <button type="button" class="btn main" id="create" disabled>Plan speichern</button>
+   </div>
+  </div>
+  <div class="weeknav">
+   <button type="button" class="btn" id="prev" aria-label="Vorherige Woche">‹</button>
+   <h2 id="wtitle"></h2>
+   <button type="button" class="btn" id="next" aria-label="Nächste Woche">›</button>
+  </div>
+  <p class="mute" id="wfocus" style="text-align:center;margin:4px 0 0"></p>
+  <div class="prog"><i id="wprog"></i></div>
+  <p class="mute" id="wsum" style="margin:0 0 12px;font-size:14px"></p>
+  <div class="note" id="wnote" hidden style="margin:0 0 12px;white-space:pre-line"></div>
+  <div id="list"></div>
+  <button type="button" class="btn" id="add">+ Eigene Einheit</button>
+  <div id="wacts"></div>
+ </section>
+ <section id="v-plan" hidden>
+  <h2>Dein Weg zum Start</h2>
+  <div id="plan"></div>
+  <h2>So ist der Plan gebaut</h2>
+  <div class="card mute">
+   <p style="margin-top:0"><b>Intensität:</b> Der größte Teil der Ausdauer läuft locker (Zone 2), dazu ein bis zwei harte Reize pro Woche (Seiler 2010).</p>
+   <p><b>Kraft und Laufen:</b> Schwere Kraft bleibt im Plan, möglichst mit Abstand zu harten Läufen (Wilson et al. 2012). Liegen beide am selben Tag, mindestens 6 Stunden dazwischen.</p>
+   <p><b>Belastung:</b> Entlastungswochen vor neuen Blöcken. Bei schlechtem Schlaf, erhöhtem Ruhepuls oder Schmerzen die harte Einheit locker machen.</p>
+   <p style="margin-bottom:0"><b>Tapering:</b> Rund zwei Wochen weniger Umfang bei gleicher Intensität (Bosquet et al. 2007).</p>
+  </div>
+  <h2>Renntag und Umfang</h2>
+  <div class="card">
+   <div class="row">
+    <label>Renntag<input type="date" id="c_race"></label>
+    <label>Einheiten pro Woche<select id="c_n"><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+    <button type="button" class="btn main" id="regen" disabled>Plan neu berechnen</button>
+   </div>
+   <p class="mute" style="margin:8px 0 0;font-size:14px">Ab der laufenden Woche wird neu geplant. Erledigte und eigene Einheiten bleiben.</p>
+  </div>
+  <h2>Laufkilometer pro Woche</h2>
+  <div class="bars" id="bars"></div>
+  <p class="mute" id="barnote" style="font-size:14px"></p>
+ </section>
+ <section id="v-stationen" hidden>
+  <h2>Stationen und Zielzeit</h2>
+  <p class="mute">Ziel 1:35:00 = 8 × 1 km in 5:30, 42:00 für die Stationen, 7:00 Wechselzeit und 2:00 Puffer.</p>
+  <div class="strip" id="strip" aria-hidden="true"></div>
+  <div class="card"><h3 id="eta">–</h3><p class="mute" id="etanote" style="margin:4px 0 0"></p></div>
+  <p class="mute">Zeit je Station als Minuten:Sekunden eintragen, z. B. 4:15. Jeder Eintrag wird mit Datum gespeichert, die Bestzeit zählt.</p>
+  <label style="max-width:220px">Kategorie (Gewichte)<select id="cat"><option value="pro">Pro Männer</option><option value="open">Open Männer</option></select></label>
+  <div id="stations"></div>
+ </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="db.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DN=['Mo','Di','Mi','Do','Fr','Sa','So'];
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const pd=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const add=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return iso(d)};
+const mon=s=>add(s,-((pd(s).getDay()+6)%7));
+const de=s=>pd(s).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'});
+const today=iso(new Date());
+const firstWeek=()=>(pd(today).getDay()+6)%7<=1?mon(today):add(mon(today),7);
+
+/* ---------- Plangenerator ----------
+   3:1-Periodisierung rückwärts vom Renntag, überwiegend lockeres Laufen, schwere Kraft wird gehalten,
+   harte Lauf- und Krafttage getrennt, Tapering mit weniger Umfang bei gleicher Intensität. */
+const PH={test:['Diagnostik','Ausgangswerte messen. Daraus folgen Trainingstempo und Schwerpunkte.'],
+ basis:['Grundlage','Aerobe Basis, Laufumfang behutsam steigern, Maximalkraft, Stationstechnik.'],
+ aufbau:['Aufbau','Schwellentempo, Laufen mit vorermüdeten Beinen, Kraftausdauer.'],
+ spez:['Wettkampfspezifisch','Renntempo, Pro-Gewichte, große Simulation und letzte Schärfung.'],
+ deload:['Entlastung','Umfang etwa 40 % runter, etwas Intensität bleibt.'],
+ taper:['Tapering','Umfang etwa halbieren, Tempo halten, nichts Neues.'],
+ urlaub:['Urlaub','Kein Training geplant. Erholen, danach ruhig wieder einsteigen.'],
+ race:['Rennwoche','Frisch ankommen.']};
+function phaseOf(i,n){const left=n-1-i;
+ if(left===0)return 'race';if(left===1&&n>4)return 'taper';if(i===0)return 'test';
+ if(left<=3)return 'spez';if(left%4===0&&left<8)return 'deload';return left<=7?'aufbau':'basis';}
+const Z2='Zone 2: 65–75 % vom Maximalpuls, Nasenatmung oder ganze Sätze möglich.';
+function sessions(ph,i,per,left){
+ const S=(id,day,title,...l)=>({id,day,title,detail:l.join('\n'),done:false});
+ const pick=a=>a.slice(0,per);
+ if(ph==='test')return pick([
+  S('run1',1,'3-km-Test','Einlaufen 15 min + 3 × 20 s Steigerungen.','3 km zügig und gleichmäßig, nicht bis zum Anschlag. Zeit, Ø- und Maximalpuls notieren.','Auslaufen 10 min.'),
+  S('hyr',5,'Stationstest','SkiErg 1000 m · 8 min Pause · Rudern 1000 m · 8 min Pause · 100 Wall Balls (9 kg).','Danach Sled Push und Pull je 50 m mit Renngewicht (202 / 153 kg), Technik filmen.','Zeiten unter „Stationen“ eintragen.'),
+  S('str',0,'Kraft-Diagnostik','Kniebeuge und Kreuzheben: hocharbeiten auf einen sauberen 3er mit 1 Wiederholung in Reserve.','Klimmzüge maximal. Farmers Carry 200 m mit 2 × 32 kg auf Zeit.'),
+  S('run2',6,'Lockerer Lauf','30 min, Gehpausen sind in Ordnung.',Z2),
+  S('str2',3,'Technik Stationen','Burpee Broad Jumps 4 × 10 m, Sandsack-Lunges 4 × 20 m (30 kg), Wall Balls 5 × 15.','Ruhig, auf Effizienz achten.'),
+  S('erg',2,'Ausdauer ohne Stoß','40 min Rad oder SkiErg.',Z2)]);
+ if(ph==='taper')return pick([
+  S('run1',1,'Renntempo-Intervalle','Einlaufen 15 min.','5 × 1 km in 5:30/km, 90 s Trabpause.','Auslaufen 10 min.'),
+  S('hyr',5,'Kurze Simulation','4 × (600 m Lauf + halbe Station: SkiErg 500 m, Sled Push 25 m, Sled Pull 25 m, 50 Wall Balls), Läufe in 5:30/km.','Anstrengung 7/10.'),
+  S('str',0,'Kraft erhalten','Kniebeuge 3 × 3 bei 80 %, Kreuzheben 2 × 3, Klimmzüge 3 × 5. Kein Satz bis ans Limit.'),
+  S('run2',6,'Lockerer Lauf','35 min.',Z2),
+  S('str2',3,'Technik kurz','20 min: Stationswechsel, Burpees, Wall-Ball-Rhythmus.'),
+  S('erg',2,'Aktive Erholung','25 min sehr locker.')]);
+ if(ph==='deload')return pick([
+  S('run1',1,'Kurze Schwelle','Einlaufen 15 min.','3 × 6 min an der Schwelle, 2 min Trabpause. Auslaufen 10 min.'),
+  S('hyr',5,'Technik und Kontrolle','3 Runden: 1 km locker + 500 m Rudern, 20 m Burpee Broad Jumps, 25 Wall Balls.','Anstrengung 6/10.'),
+  S('str',0,'Kraft reduziert','Kniebeuge 3 × 4 bei 75 %, Kreuzheben 2 × 4, Klimmzüge und Rumpf je 3 Sätze.'),
+  S('run2',6,'Lockerer Lauf','30 min, Gehpausen sind in Ordnung.',Z2),
+  S('str2',3,'Mobilität und Prävention','Wadenheben 3 × 12, Nordic Curls 2 × 5, Hüfte und Sprunggelenk 15 min.'),
+  S('erg',2,'Ausdauer ohne Stoß','30 min.',Z2)]);
+ if(ph==='basis'){const k=Math.min(3,Math.max(0,i-2));return pick([
+  S('run1',1,'VO2max-Intervalle','Einlaufen 15 min + 3 Steigerungen.',`${5+k} × 2 min etwa im Tempo des 3-km-Tests, 2 min Trabpause.`,'Auslaufen 10 min.'),
+  S('hyr',5,'Aerober Stationszirkel',`${4+Math.min(1,k)} Runden gleichmäßig: ${500+k*200} m Lauf, dann abwechselnd 750 m SkiErg / 25 m Sled Push / 750 m Rudern / 25 m Sled Pull.`,'Anstrengung 6–7/10, nicht sprinten.'),
+  S('str',0,'Maximalkraft',`Kniebeuge 4 × ${5-Math.min(1,k)} (2 in Reserve), rumänisches Kreuzheben 3 × 6, Bulgarian Split Squat 3 × 8 je Bein.`,'Klimmzüge 4 × 6, Wadenheben 3 × 10, Nordic Curls 3 × 5.'),
+  S('run2',6,'Langer Lauf',`${30+k*8} min, Gehpausen sind in Ordnung.`,Z2),
+  S('str2',3,'Kraftausdauer Stationen',`4 Runden: Sled Push 25 m (202 kg), Sandsack-Lunges ${20+k*5} m, ${20+k*5} Wall Balls, Farmers Carry 100 m (2 × 32 kg).`,'2 min Pause je Runde.'),
+  S('erg',2,'Ausdauer ohne Stoß',`${40+k*5} min Rad, SkiErg oder Rudern.`,Z2)]);}
+ if(ph==='aufbau'){const k=Math.min(2,Math.max(0,7-left));return pick([
+  S('run1',1,'Schwellen-Intervalle','Einlaufen 15 min.',`${3+k} × 1,5 km an der Schwelle (ca. 3-km-Testtempo + 25 s/km), 90 s Trabpause.`,'Auslaufen 10 min.'),
+  S('hyr',5,'Laufen mit vorermüdeten Beinen',`${4+k} Runden: 1 km in 5:30/km + 1 Station in halber bis voller Distanz (Sled Push, Sled Pull, Burpees, Lunges, Wall Balls im Wechsel).`,'Erste 300 m nach der Station bewusst sauber anlaufen.'),
+  S('str',0,'Kraft schwer','Kniebeuge 4 × 3 bei 85 %, Trap-Bar-Kreuzheben 3 × 4, Step-ups 3 × 6 je Bein.','Sled Push 6 × 12,5 m schwer (bis 220 kg), Klimmzüge 4 × 5, Rumpf.'),
+  S('run2',6,'Langer Lauf mit Endbeschleunigung',`${45+k*7} min Zone 2, die letzten ${8+k*4} min in 5:30/km.`),
+  S('str2',3,'Kraftausdauer am Limit',`EMOM ${24+k*4} min im Wechsel: ${18+k*2} Wall Balls / 15 m Burpee Broad Jumps / 20 m Sandsack-Lunges (30 kg) / 200 m SkiErg.`),
+  S('erg',2,'Ausdauer ohne Stoß','45 min.',Z2)]);}
+ const big=left===3;return pick([
+  S('run1',1,'Renntempo-Kilometer','Einlaufen 15 min.',`${big?6:8} × 1 km in 5:30/km, 60 s Pause, vor jedem zweiten Kilometer 15 Wall Balls.`,'Auslaufen 10 min.'),
+  S('hyr',5,big?'Große Simulation':'Halbe Simulation',big?'8 × (1 km + Station) in Wettkampfdistanz mit Pro-Gewichten, Sleds und Lunges ggf. auf 75 %.':'4 × (1 km + Station) mit den vier schwächsten Stationen, volle Distanz, Läufe in 5:30/km.','Wechselzeiten stoppen, Verpflegung wie im Rennen.'),
+  S('str',0,'Kraft halten','Kniebeuge 3 × 3 bei 85 %, Kreuzheben 3 × 2, Sled Pull 4 × 12,5 m mit 153 kg, Klimmzüge 3 × 5.'),
+  S('run2',6,'Lockerer Lauf',`${big?40:50} min.`,Z2),
+  S('str2',3,'Stations-Feinschliff','3 Runden: 500 m Rudern, 40 m Burpee Broad Jumps, 100 m Farmers Carry, 30 Wall Balls. Ziel: gleiche Zeit je Runde.'),
+  S('erg',2,'Aktive Erholung','30 min sehr locker.')]);
+}
+/* ---------- Erläuterungen je Einheit: [Wozu, Worauf achten] ---------- */
+const WARM={run:'10–15 min locker traben, Lauf-ABC (Skippings, Anfersen), 3 × 20 s Steigerungen.',
+ str:'8 min Rad oder Rudern locker, Hüfte und Sprunggelenk mobilisieren, dann 3 ansteigende Sätze der ersten Übung (40 / 60 / 75 %).',
+ hyr:'10 min locker (Lauf oder SkiErg), danach je eine leichte Kurzrunde der Stationen dieser Einheit.'};
+const COOL={run:'8–10 min sehr locker, Waden und Hüftbeuger kurz dehnen.',str:'5 min locker ausfahren, Hüfte und hintere Kette dehnen.',hyr:'10 min sehr locker, Puls herunterkommen lassen, trinken.'};
+const INFO={
+'3-km-Test':['Bestimmt dein aktuelles Lauftempo. Daraus leiten sich Intervall- und Schwellentempo ab.','Ersten Kilometer bewusst kontrolliert. Zeit, Durchschnitts- und Maximalpuls notieren und das Tempo pro km unter „Stationen“ eintragen.'],
+'Stationstest':['Zeigt, wo du gegenüber den Sollzeiten für 1:35 stehst.','Nicht mit Vollgas starten. SkiErg und Rudern: lange Züge aus Beinen und Hüfte. Wall Balls: Sätze vorher festlegen.'],
+'Kraft-Diagnostik':['Legt die Arbeitsgewichte für die nächsten Wochen fest.','Technik geht vor Gewicht. Aufhören, wenn nur noch eine saubere Wiederholung möglich wäre.'],
+'Technik Stationen':['Effizienz spart im Rennen mehr Zeit als zusätzliche Härte.','Burpees: flach runter, weit springen, ruhig atmen. Lunges: Sack hoch auf den Schultern, hinteres Knie berührt den Boden. Wall Balls: Ball vor der Brust, aus den Beinen werfen.'],
+'VO2max-Intervalle':['Hebt die maximale Sauerstoffaufnahme und macht das Renntempo leichter.','Alle Wiederholungen im gleichen Tempo. Wird die letzte deutlich langsamer, war der Start zu schnell.'],
+'Aerober Stationszirkel':['Verbindet Laufen und Stationen bei moderater Belastung.','Am Ende sollte noch eine Runde gehen. Direkt nach der Station locker loslaufen.'],
+'Maximalkraft':['Mehr Kraftreserve macht Sleds, Lunges und Carry relativ leichter.','2–3 min Pause bei den Grundübungen, 90 s beim Rest. Jeder Satz endet mit 2 Wiederholungen in Reserve.'],
+'Langer Lauf':['Baut die aerobe Grundlage und gewöhnt Sehnen und Gelenke behutsam ans Laufen.','Eher zu langsam als zu schnell. Bei Schmerzen an Schienbein, Achillessehne oder Knie abbrechen.'],
+'Kraftausdauer Stationen':['Trainiert, unter Ermüdung kräftig weiterzuarbeiten.','Sled Push: Arme fast gestreckt, Körper tief, kurze schnelle Schritte. Gewicht reduzieren, wenn die Technik bricht.'],
+'Schwellen-Intervalle':['Verschiebt das Tempo, das du lange halten kannst. Das entscheidet über die 8 Rennkilometer.','Anstrengung 7/10, kurze Sätze wären noch möglich. Nicht schneller werden als vorgegeben.'],
+'Laufen mit vorermüdeten Beinen':['Das ist die typische Hyrox-Belastung: nach der Station wieder ins Tempo finden.','Nach der Station 200 m die Schrittfrequenz hochhalten, dann ins Zieltempo gehen. Wechselzeit stoppen.'],
+'Kraft schwer':['Hält die Maximalkraft und überträgt sie auf den schweren Pro-Sled.','3 min Pause bei Kniebeuge und Kreuzheben. Schnell hochdrücken, kontrolliert ablassen.'],
+'Langer Lauf mit Endbeschleunigung':['Übt, auch müde noch Renntempo zu laufen.','Der erste Teil bleibt wirklich locker, sonst fehlt am Ende die Kraft.'],
+'Kraftausdauer am Limit':['Gewöhnt Muskulatur und Kopf an lange Stationsarbeit mit wenig Pause.','EMOM heißt: jede Minute neu starten, der Rest der Minute ist Pause. Bleiben unter 10 s, Wiederholungen senken.'],
+'Renntempo-Kilometer':['Macht 5:30/km zum gewohnten Tempo, auch mit müden Beinen.','Jeder Kilometer gleich. Schneller laufen bringt hier nichts.'],
+'Große Simulation':['Generalprobe für Tempo, Reihenfolge, Verpflegung und Kopf.','Ausrüstung und Schuhe wie im Rennen. Alle Zeiten notieren, sie bestimmen den Feinschliff.'],
+'Halbe Simulation':['Arbeitet gezielt an den schwächsten Stationen unter Rennbedingungen.','Einteilung von Wall Balls und Burpees vorher festlegen und genau so durchziehen.'],
+'Kraft halten':['Erhält die Kraft, ohne die Simulationen zu stören.','Wenig Sätze, saubere und schnelle Wiederholungen.'],
+'Stations-Feinschliff':['Findet deinen Rhythmus für jede Station.','Runde 1 nicht schneller als Runde 3.'],
+'Renntempo-Intervalle':['Hält das Tempogefühl, während der Umfang sinkt.','Es soll sich leicht anfühlen. Keine Zusatzrunde.'],
+'Kurze Simulation':['Letzter Ablauftest ohne tiefe Ermüdung.','Wechsel und Einteilung üben, nicht ans Limit gehen.'],
+'Kraft erhalten':['Spannung behalten und Muskelkater vermeiden.','Keine neuen Übungen.'],
+'Technik kurz':['Festigt die Abläufe.','Kurz bleiben.'],
+'Kurze Schwelle':['Hält den Reiz in der Entlastungswoche.','Du solltest frischer aufhören, als du begonnen hast.'],
+'Technik und Kontrolle':['Saubere Bewegungen bei niedriger Belastung.','Qualität vor Tempo.'],
+'Kraft reduziert':['Erholung bei erhaltenem Bewegungsmuster.','Gewichte moderat, keine Sätze bis ans Limit.'],
+'Mobilität und Prävention':['Schützt Waden, Achillessehne und hintere Oberschenkel beim Laufaufbau.','Langsam und kontrolliert, vor allem beim Absenken.'],
+'Lockerer Lauf':['Erholung und Grundlage ohne zusätzliche Belastung.','Du kannst dich dabei unterhalten. Gehpausen sind völlig in Ordnung.'],
+'Ausdauer ohne Stoß':['Zusätzliche Grundlage ohne Aufprallbelastung.','Gleichmäßig bleiben, Trittfrequenz oder Schlagzahl ruhig halten.'],
+'Aktive Erholung':['Fördert die Erholung.','Wirklich locker, Puls niedrig.'],
+'Schärfen':['Kurzer Tempo-Reiz, damit die Beine wach bleiben.','Frisch aufhören.'],
+'Aktivierung':['Weckt die Bewegungen ohne Ermüdung.','Das leichte Gefühl zählt, keine Zeiten.'],
+'Anschwitzen':['Locker bleiben und den Kopf ordnen.','Gut essen, früh schlafen, Tasche packen.'],
+'Renntag · Ziel 1:35':['Jetzt abrufen, was du trainiert hast.','30 min vorher aufwärmen: 10 min traben, 3 Steigerungen, je ein kurzer Sled- und Wall-Ball-Satz.']};
+function explain(s){
+ const i=INFO[s.title];if(!i)return s;
+ const type=/^(f-)?run1/.test(s.id)?'run':/^str/.test(s.id)?'str':s.id==='hyr'?'hyr':null;
+ const warm=type&&!/Einlaufen/.test(s.detail)?`Aufwärmen: ${WARM[type]}\n\n`:'';
+ const cool=type&&!/uslaufen/.test(s.detail)?`\n\nAbschluss: ${COOL[type]}`:'';
+ return {...s,detail:`${warm}${s.detail}${cool}\n\nWozu: ${i[0]}\nWorauf achten: ${i[1]}`};
+}
+
+/* ---------- Persönlicher Rahmen ----------
+   Kurse, Abwesenheiten und Gesundheitshinweise stehen nur in der Datenbank (app/profile), nie im Code. */
+let PROFILE=null;
+const FOCUS={basis:'Technik an Sled und Wall Balls sauber aufbauen, die Läufe locker halten.',aufbau:'Läufe direkt nach den Stationen zügig und gleichmäßig, Farmers Carry wenn möglich mit 32 kg.',spez:'Pro-Gewichte nutzen, wo es geht, und Wechsel wie im Rennen üben.',deload:'Nur etwa 70 % Einsatz.'};
+function personal(list,ph){
+ const c=PROFILE?.courses||{},course=(id,done=false)=>({id,day:c[id].day,title:c[id].title,detail:c[id].detail.replace('{focus}',FOCUS[ph]||'Sauber arbeiten.'),done});
+ return list.map(s=>{
+  let x={...s},must=true;
+  if(s.id==='str2'&&c.f45)x=course('f45');
+  else if(s.id==='hyr'&&c.kurs&&ph!=='test'&&!/Simulation/.test(s.title))x=course('kurs');
+  else if(s.id==='hyr')x.day=5;
+  else if(s.id==='run1')x.day=0;
+  else if(s.id==='str'){x.day=2;must=false;}
+  else if(s.id==='run2')x.day=6;
+  else if(s.id==='erg'){x.day=5;must=false;}
+  if(PROFILE?.health)x.detail+=`\n\n${PROFILE.health}`;
+  x.detail+=`\n\n${must?'Priorität: Pflicht.':'Priorität: flexibel, darf auf einen anderen Tag oder kürzer ausfallen.'}`;
+  return x;
+ });
+}
+
+/* Die letzten sechs Tage zählen ab dem Renntag, egal auf welchen Wochentag er fällt. */
+const FINAL=[[5,'run1','Schärfen','20 min locker, dann 4 × 3 min in 5:30/km, 90 s Trabpause, 5 min auslaufen.'],
+ [3,'str','Aktivierung','2 Runden: 3 Kniebeugen bei 70 %, 10 Wall Balls, 10 m Sled Push mit Renngewicht, 250 m SkiErg. Weit weg vom Ermüden.'],
+ [1,'erg','Anschwitzen','20 min sehr locker, 3 Steigerungen. Kohlenhydrate und Flüssigkeit im Blick.'],
+ [0,'race','Renntag · Ziel 1:35','Kilometer in 5:30, die ersten zwei nicht schneller.\nSleds in kurzen, festen Zügen. Wall Balls vorab in Sätze teilen.']];
+function buildPlan(start,race,per){
+ const out={},rm=mon(race),n=Math.round((pd(rm)-pd(start))/6048e5)+1,from=add(race,-6);
+ for(let i=0;i<n;i++){
+  const wk=add(start,7*i),ph=phaseOf(i,n);
+  out[wk]={phase:ph,sessions:(ph==='race'?[]:sessions(ph,i,per,n-1-i)).filter(x=>add(wk,x.day)<from)};
+ }
+ for(const [before,id,title,detail] of FINAL){
+  const d=add(race,-before),wk=mon(d);
+  out[wk]?.sessions.push({id:before?'f-'+id:id,day:(pd(d).getDay()+6)%7,title,detail,done:false});
+ }
+ for(const [wk,w] of Object.entries(out)){
+  w.sessions=personal(w.sessions.map(explain),w.phase).filter(s=>{const d=add(wk,s.day);return s.id==='race'||!PROFILE?.away||d<PROFILE.away[0]||d>PROFILE.away[1]});
+  if(!w.sessions.length&&PROFILE?.away)w.phase='urlaub';
+ }
+ return out;
+}
+
+/* ---------- Zustand ---------- */
+const DEF={race:'2027-03-16',per:5,cat:'pro'};
+let cfg=null,weeks={},tests={},acts={},db=null,ready=false,cur=null,open=new Set();
+const preview=()=>!cfg;
+const conf=()=>cfg||{...DEF,race:$('s_race').value||DEF.race,per:+$('s_n').value};
+const plan=()=>preview()?buildPlan(firstWeek(),conf().race,conf().per):weeks;
+const keys=()=>Object.keys(plan()).sort();
+function msg(t){$('msg').textContent=t||'';$('msg').hidden=!t;}
+let queue=Promise.resolve();
+function save(fn){if(!db)return;queue=queue.then(fn).catch(()=>msg('Speichern hat nicht geklappt. Lade die Seite neu und prüfe, ob du Bearbeiterrechte hast.'));}
+const saveWeek=k=>{const v=structuredClone(weeks[k]);save(()=>db.doc('weeks/'+k).set(v));};
+
+/* ---------- Ansichten ---------- */
+const typing=()=>{const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.closest('#list,#stations')};
+function render(){
+ const c=conf(),d=Math.round((pd(c.race)-pd(today))/864e5);
+ $('days').textContent=d>=0?d:'0';
+ $('sub').textContent=`Renntag ${pd(c.race).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})} · Ziel 1:35${preview()?' (Vorschau, noch nicht gespeichert)':''}`;
+ $('start').hidden=!(ready&&preview());
+ $('create').disabled=!db;$('regen').disabled=!db||preview();
+ if(document.activeElement!==$('c_race'))$('c_race').value=c.race;$('c_n').value=c.per;$('cat').value=c.cat||'pro';
+ if(typing())return;
+ renderAsks();renderAnalysis();renderCal();renderWeek();renderPlan();renderStations();
+}
+function renderWeek(){
+ const P=plan(),K=keys();if(!K.length){$('list').innerHTML='';return}
+ if(!P[cur])cur=K.find(k=>add(k,6)>=today)||K[K.length-1];
+ const i=K.indexOf(cur),w=P[cur],ph=PH[w.phase]||['',''];
+ $('wtitle').textContent=`Woche ${i+1}/${K.length} · ${ph[0]}`;
+ $('wfocus').textContent=`${de(cur)} bis ${de(add(cur,6))} · ${ph[1]}`;
+ const nt=preview()?'':w.note?'Coach: '+w.note:cur>add(mon(today),7)?'Rahmenplan. Die Details werden am Sonntag davor anhand deiner Daten festgelegt.':'';
+ $('wnote').textContent=nt;$('wnote').hidden=!nt;
+ $('prev').disabled=i===0;$('next').disabled=i===K.length-1;
+ const s=[...w.sessions].sort((a,b)=>a.day-b.day),done=s.filter(x=>x.done);
+ $('wprog').style.width=(s.length?done.length/s.length*100:0)+'%';
+ const min=done.reduce((a,x)=>a+(+x.min||0),0);
+ $('wsum').textContent=`${done.length} von ${s.length} Einheiten erledigt${min?` · ${min} min`:''}`;
+ const dis=preview()?'disabled':'';
+ $('list').innerHTML=s.map(x=>`<article class="card sess ${x.done?'done':''}" data-id="${esc(x.id)}">
+  <button type="button" class="tick" ${dis} aria-pressed="${x.done}" aria-label="${esc(x.title)} erledigt">${x.done?'✓':''}</button>
+  <div><div class="day">${DN[x.day]||''} ${de(add(cur,+x.day||0))}</div><h3>${esc(x.title)}</h3><p>${esc(x.detail)}</p>
+  ${preview()?'':`<details ${open.has(x.id)?'open':''}><summary>${x.note||x.min?esc([x.min?x.min+' min':'',x.rpe?'Anstrengung '+x.rpe+'/10':'',x.note].filter(Boolean).join(' · ')):'Eintragen oder ändern'}</summary>
+   <div class="row"><label>Dauer (min)<input id="min-${esc(x.id)}" data-f="min" type="number" min="0" inputmode="numeric" value="${esc(x.min)}"></label>
+   <label>Anstrengung 1–10<input id="rpe-${esc(x.id)}" data-f="rpe" type="number" min="1" max="10" inputmode="numeric" value="${esc(x.rpe)}"></label>
+   <label>Tag<select id="day-${esc(x.id)}" data-f="day">${DN.map((n,j)=>`<option value="${j}" ${j==x.day?'selected':''}>${n}</option>`).join('')}</select></label></div>
+   <label>Notiz<textarea id="note-${esc(x.id)}" data-f="note">${esc(x.note)}</textarea></label>
+   <label>Titel<input id="title-${esc(x.id)}" data-f="title" value="${esc(x.title)}"></label>
+   <label>Inhalt<textarea id="detail-${esc(x.id)}" data-f="detail">${esc(x.detail)}</textarea></label>
+   <button type="button" class="btn del" style="margin-top:8px">Einheit löschen</button></details>`}
+  </div></article>`).join('')||'<p class="mute">Keine Einheiten in dieser Woche.</p>';
+ $('add').hidden=preview();
+ const a=Object.values(acts).filter(x=>mon(x.date)===cur).sort((x,y)=>x.at.localeCompare(y.at));
+ $('wacts').innerHTML=a.length?`<h2>Aus Garmin</h2><ul class="acts">${a.map(x=>`<li><span>${de(x.date)} · ${esc(x.title||x.type)}</span><span class="mute">${esc([x.km?x.km.toLocaleString('de-DE')+' km':'',x.min?x.min+' min':'',x.hr?'Ø '+x.hr:''].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>`:'';
+}
+function renderPlan(){
+ const P=plan(),K=keys(),now=mon(today);
+ $('plan').innerHTML=K.map((k,i)=>{const s=P[k].sessions;return `<button type="button" class="phase ${k===now?'now':''}" data-k="${k}"><span class="mute">${de(k)}</span><span>Woche ${i+1} · ${esc(PH[P[k].phase]?.[0])}</span><span class="mute">${s.filter(x=>x.done).length}/${s.length}</span></button>`}).join('');
+ const km={};for(const a of Object.values(acts))if(/lauf|run/i.test(a.type))km[mon(a.date)]=(km[mon(a.date)]||0)+(a.km||0);
+ const last=Array.from({length:10},(_,i)=>add(now,-7*(9-i))),max=Math.max(1,...last.map(k=>km[k]||0));
+ const any=last.some(k=>km[k]);
+ $('bars').hidden=!any;
+ $('bars').innerHTML=last.map(k=>`<div><span>${km[k]?Math.round(km[k]):''}</span><i style="height:${(km[k]||0)/max*80}px"></i><span>${de(k).slice(0,5)}</span></div>`).join('');
+ $('barnote').textContent=any?'Letzte 10 Wochen, aus Garmin.':'Noch keine Läufe aus Garmin.';
+}
+const ST=[['ski','SkiErg','1000 m','1000 m'],['push','Sled Push','50 m, 152 kg','50 m, 202 kg'],['pull','Sled Pull','50 m, 103 kg','50 m, 153 kg'],['bbj','Burpee Broad Jumps','80 m','80 m'],['row','Rudern','1000 m','1000 m'],['carry','Farmers Carry','200 m, 2 × 24 kg','200 m, 2 × 32 kg'],['lunge','Sandsack-Ausfallschritte','100 m, 20 kg','100 m, 30 kg'],['wall','Wall Balls','100 Stück, 6 kg','100 Stück, 9 kg']];
+/* Sollzeiten in Sekunden für 1:35 mit 2 min Puffer. */
+const TARGET={ski:270,push:225,pull:340,bbj:360,row:290,carry:165,lunge:360,wall:510,pace:330,rox:420},GOAL=5700;
+const EX=[['pace','Lauftempo je km im Rennen','ohne Test unbekannt, grob 5-km-Tempo plus 30 s'],['rox','Wechselzeit gesamt (Roxzone)','Wege zwischen Lauf und Station, oft 5–8 min']];
+const mmss=s=>s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const best=id=>{const l=tests[id]?.log||[];return l.length?Math.min(...l.map(x=>x.s)):null};
+function renderStations(){
+ const pro=(conf().cat||'pro')==='pro';
+ const item=(id,name,info)=>{const b=best(id),l=tests[id]?.log||[];return `<div class="st"><div><b>${esc(name)}</b><small>${esc(info)} · Ziel ${mmss(TARGET[id])}${b?` · Bestzeit ${mmss(b)} (${l.length} ${l.length===1?'Test':'Tests'})`:''}</small>${l.length?`<br><button type="button" class="btn undo" data-id="${id}" style="min-height:30px;font-size:13px">Letzten Eintrag (${mmss(l[l.length-1].s)}) löschen</button>`:''}</div><input id="t-${id}" data-id="${id}" placeholder="m:ss" inputmode="text" aria-label="Neue Zeit ${esc(name)}" ${db&&!preview()?'':'disabled'}></div>`};
+ $('stations').innerHTML=ST.map((s,i)=>item(s[0],`${i+1}. ${s[1]}`,pro?s[3]:s[2])).join('')+EX.map(e=>item(...e)).join('');
+ $('strip').innerHTML=ST.map((s,i)=>`<span class="${best(s[0])?'has':''}">${i+1}</span>`).join('');
+ const have=ST.filter(s=>best(s[0])),miss=8-have.length,pace=best('pace');
+ if(!miss&&pace){const rox=best('rox')||420;$('eta').textContent=`Hochrechnung: ${mmss(8*pace+rox+have.reduce((a,s)=>a+best(s[0]),0))}`;$('etanote').textContent=`8 km, 8 Stationen und ${best('rox')?'deine':'angenommene 7:00'} Wechselzeit. Einzeln getestete Stationen sind frisch schneller als im Rennen.`;const diff=8*pace+rox+have.reduce((a,s)=>a+best(s[0]),0)-GOAL;$('etanote').textContent+=diff>0?` Bis zum Ziel 1:35 fehlen ${mmss(diff)}.`:` ${mmss(-diff)} unter dem Ziel 1:35.`;}
+ else{$('eta').textContent='Noch keine Hochrechnung';$('etanote').textContent=`Es fehlen ${miss} Stationszeiten${pace?'':' und das Lauftempo'}.`;}
+}
+
+/* ---------- Analyse ---------- */
+let G=null;
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+function analyse(){
+ const now=mon(today),A=Object.values(acts),P=preview()?{}:weeks,out=[];
+ const nf=(v,d=0)=>v.toLocaleString('de-DE',{maximumFractionDigits:d});
+ const item=(title,value,text,level)=>out.push({title,value,text,level});
+ const between=(a,from,to)=>a.date>=add(today,-from)&&a.date<=add(today,-to);
+ const due=Object.entries(P).flatMap(([k,w])=>w.sessions.map(s=>({...s,date:add(k,+s.day||0)}))).filter(s=>s.date<today&&s.date>=add(today,-14));
+ const q=due.length?due.filter(s=>s.done).length/due.length:null;
+ item('Plantreue (14 Tage)',q===null?'–':nf(q*100)+' %',q===null?'Noch keine fälligen Einheiten.':`${due.filter(s=>s.done).length} von ${due.length} Einheiten abgehakt.`,q===null?null:q>=.8?0:q>=.6?1:2);
+ const km=w=>A.filter(a=>/run|lauf/i.test(a.type)&&mon(a.date)===w).reduce((s,a)=>s+(a.km||0),0);
+ const lastKm=km(add(now,-7)),base=mean([14,21,28].map(n=>km(add(now,-n)))),r=base?(lastKm<=12&&lastKm>base?1:lastKm/base):null;
+ item('Laufumfang (letzte Woche)',A.length?nf(lastKm,1)+' km':'–',r===null?'Zu wenig Läufe zum Vergleich.':`Schnitt der 3 Wochen davor: ${nf(base,1)} km. ${r>1.3?'Sprung zu groß, Verletzungsrisiko.':r>1.1?'Etwas schneller als 10 % gesteigert.':r<.7?'Deutlich weniger als zuletzt.':'Im grünen Bereich.'}`,r===null?null:r>1.3?2:r>1.1||r<.7?1:0);
+ const peaks=A.map(a=>a.max||0).filter(Boolean).sort((a,b)=>a-b),hrMax=peaks[Math.floor((peaks.length-1)*.97)]||0,easy=a=>a.hr&&a.hr<.78*hrMax;
+ const endu=A.filter(a=>a.hr&&a.min&&!/strength|kraft/i.test(a.type)&&between(a,27,0)),tot=endu.reduce((s,a)=>s+a.min,0);
+ const share=hrMax&&tot?endu.filter(easy).reduce((s,a)=>s+a.min,0)/tot:null;
+ item('Lockerer Anteil (28 Tage)',share===null?'–':nf(share*100)+' %',share===null?'Braucht Aktivitäten mit Puls und Maximalpuls.':'Ziel: mindestens 70 % der Ausdauerzeit unter 78 % vom Maximalpuls.',share===null?null:share>=.7?0:share>=.55?1:2);
+ const eff=(from,to)=>{const v=A.filter(a=>/run|lauf/i.test(a.type)&&a.km>=3&&a.min&&easy(a)&&between(a,from,to)).map(a=>a.km*1000/(a.min*a.hr));return v.length>=3?mean(v):null};
+ const e1=eff(27,0),e0=eff(83,28),ch=e1&&e0?(e1/e0-1)*100:null;
+ item('Aerobe Effizienz',ch===null?'–':(ch>0?'+':'')+nf(ch,1)+' %',ch===null?'Braucht je 3 lockere Läufe in den letzten 4 Wochen und davor.':'Meter pro Herzschlag bei lockeren Läufen. Plus heißt schneller bei gleichem Puls.',ch===null?null:ch>=1?0:ch>-3?1:2);
+ const hist=Object.entries(G?.hist||{}).sort(),vals=(k,from,to)=>hist.filter(([d,v])=>v[k]&&d>=add(today,-from)&&d<=add(today,-to)).map(([,v])=>v[k]);
+ const h7=mean(vals('rhr',6,0)),h28=mean(vals('rhr',34,7)),dh=h7&&h28?h7-h28:null;
+ item('Ruhepuls (7 Tage)',h7?nf(h7)+' /min':'–',dh===null?'Kommt mit dem Garmin-Abgleich.':`Üblich: ${nf(h28)}. ${dh>=5?'Deutlich erhöht, Erholung vor Training.':dh>=3?'Leicht erhöht.':'Erholung unauffällig.'}`,dh===null?null:dh>=5?2:dh>=3?1:0);
+ const v1=vals('vo2',20,0).pop(),v0=vals('vo2',90,28).pop(),dv=v1&&v0?v1-v0:null;
+ item('VO2max',v1?nf(v1,1):G?.vo2max?nf(G.vo2max,1):'–',dv===null?'Trend braucht einige Wochen Daten.':`${dv>0?'+':''}${nf(dv,1)} gegenüber vor gut 4 Wochen.`,dv===null?null:dv>=0?0:dv>-1.5?1:2);
+ const pace=best('pace'),missing=ST.filter(s=>!best(s[0])).length;
+ const total=pace&&!missing?8*pace+(best('rox')||TARGET.rox)+ST.reduce((s,x)=>s+best(x[0]),0):null;
+ item('Prognose gegen 1:35',total?mmss(total):'–',total?(total<=GOAL?`${mmss(GOAL-total)} Reserve.`:`${mmss(total-GOAL)} zu langsam.`):`Es fehlen ${missing} Stationszeiten${pace?'':' und das Lauftempo'}.`,total===null?null:total<=GOAL?0:total<=GOAL+240?1:2);
+ return out;
+}
+function renderAnalysis(){
+ const L=analyse(),known=L.filter(x=>x.level!==null),bad=known.filter(x=>x.level===2),warn=known.filter(x=>x.level===1);
+ const level=!known.length?null:bad.length?2:warn.length>=2?1:0;
+ const head=level===null?'Noch keine Daten für eine Einschätzung':level===2?`Nicht auf Kurs: ${bad.map(x=>x.title).join(', ')}`:level===1?`Mit Abstrichen auf Kurs. Beobachten: ${warn.map(x=>x.title).join(', ')}`:'Auf Kurs';
+ const why=known.length?`${known.length} von ${L.length} Kennzahlen auswertbar.`:'Sie erscheint mit Garmin-Daten, abgehakten Einheiten und Testzeiten.';
+ for(const id of ['overall','verdict']){$(id).className='card kpi '+(level===null?'':'l'+level);$(id).innerHTML=`<h3>${esc(head)}</h3><span class="mute">${esc(why)}</span>`;}
+ $('verdict').hidden=level===null;
+ $('kpis').innerHTML=L.map(x=>`<div class="card kpi ${x.level===null?'':'l'+x.level}"><span class="mute">${esc(x.title)}</span><b>${esc(x.value)}</b><span class="mute">${esc(x.text)}</span></div>`).join('');
+ const wk=Array.from({length:10},(_,i)=>add(mon(today),-7*(9-i))),hrs=wk.map(k=>Object.values(acts).filter(a=>a.min>=20&&mon(a.date)===k).reduce((s,a)=>s+a.min,0)/60),max=Math.max(1,...hrs);
+ $('hours').innerHTML=wk.map((k,i)=>`<div><span>${hrs[i]?hrs[i].toLocaleString('de-DE',{maximumFractionDigits:1}):''}</span><i style="height:${hrs[i]/max*80}px"></i><span>${de(k).slice(0,5)}</span></div>`).join('');
+}
+$('verdict').onclick=()=>show('analyse');
+
+/* ---------- Rückfrage: War das Garmin-Training die geplante Einheit? ---------- */
+function openAsks(){
+ if(preview())return [];
+ const used=new Set(Object.values(weeks).flatMap(w=>w.sessions).map(s=>s.garmin).filter(Boolean)),out=[];
+ const list=Object.entries(weeks).flatMap(([k,w])=>w.sessions.map(s=>({k,s,date:add(k,+s.day||0)})))
+  .filter(x=>!x.s.done&&x.date<=today&&x.date>=add(today,-14)).sort((a,b)=>a.date.localeCompare(b.date));
+ for(const x of list){
+  const a=Object.values(acts).filter(a=>a.date===x.date&&a.min>=15&&!used.has(a.at)&&!(x.s.no||[]).includes(a.at)).sort((a,b)=>b.min-a.min)[0];
+  if(a){used.add(a.at);out.push({...x,a});}
+ }
+ return out;
+}
+function renderAsks(){
+ $('asks').innerHTML=openAsks().slice(0,3).map(({k,s,date,a})=>`<div class="card kpi l1" data-w="${esc(k)}" data-s="${esc(s.id)}" data-a="${esc(a.at)}" style="margin:16px 0 0">
+  <p style="margin:0 0 10px">Garmin hat am ${DN[(pd(date).getDay()+6)%7]} ${de(date)} ein Training erkannt: <b style="display:inline;font:600 16px Barlow,sans-serif">${esc([a.title||a.type,a.min+' min',a.km?a.km.toLocaleString('de-DE')+' km':''].filter(Boolean).join(', '))}</b>.<br>War das die geplante Einheit „${esc(s.title)}“?</p>
+  <div class="row"><button type="button" class="btn main" data-yes>Ja, abhaken</button><button type="button" class="btn" data-no>Nein, war etwas anderes</button></div></div>`).join('');
+}
+$('asks').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const c=b.closest('[data-s]'),s=weeks[c.dataset.w]?.sessions.find(x=>x.id===c.dataset.s),a=acts[c.dataset.a];
+ if(!s||!a)return;
+ if('yes' in b.dataset){s.done=true;s.garmin=a.at;s.min=a.min;}else s.no=[...(s.no||[]),a.at];
+ saveWeek(c.dataset.w);render();
+};
+
+/* ---------- Kalender ---------- */
+let month=null,sel=null;
+function renderCal(){
+ const P=plan();
+ if(!month)month=((today<firstWeek()&&!weeks[mon(today)])?firstWeek():today).slice(0,7);
+ const [y,m]=month.split('-').map(Number),first=month+'-01',last=iso(new Date(y,m,0));
+ $('mtitle').textContent=pd(first).toLocaleDateString('de-DE',{month:'long',year:'numeric'});
+ const byDay={};
+ for(const [k,w] of Object.entries(P))for(const x of w.sessions)(byDay[add(k,+x.day||0)]??=[]).push(`<button type="button" class="chip ${esc(String(x.id).split(/\d{6,}/)[0])} ${x.done?'done':''}" data-w="${esc(k)}" data-s="${esc(x.id)}">${x.done?'✓ ':''}${esc(x.title)}</button>`);
+ for(const a of Object.values(acts))(byDay[a.date]??=[]).push(`<button type="button" class="chip ga" data-a="${esc(a.at)}">${esc(a.km?a.km.toLocaleString('de-DE')+' km':a.min+' min')}</button>`);
+ let html=DN.map(n=>`<b>${n}</b>`).join('');
+ for(let d=mon(first);d<=add(mon(last),6);d=add(d,1))html+=`<div class="tile ${d.slice(0,7)===month?'':'out'} ${d===today?'today':''}"><span>${pd(d).getDate()}</span>${(byDay[d]||[]).join('')}</div>`;
+ $('cal').innerHTML=html;
+}
+const shift=n=>{const [y,m]=month.split('-').map(Number);month=iso(new Date(y,m-1+n,1)).slice(0,7);renderCal()};
+$('mprev').onclick=()=>shift(-1);$('mnext').onclick=()=>shift(1);
+function fillDialog(){
+ const a=sel.a&&acts[sel.a],x=!a&&plan()[sel.w]?.sessions.find(s=>s.id===sel.s);
+ if(!a&&!x){$('dlg').close();return}
+ $('d_day').textContent=pd(a?a.date:add(sel.w,+x.day||0)).toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+ $('d_title').textContent=a?(a.title||a.type):x.title;
+ $('d_text').textContent=a?['Aus Garmin',a.km?a.km.toLocaleString('de-DE')+' km':'',a.min?a.min+' min':'',a.hr?'Ø Puls '+a.hr:'',a.max?'max. Puls '+a.max:''].filter(Boolean).join(' · '):[x.detail,x.min?`Dauer: ${x.min} min`:'',x.rpe?`Anstrengung: ${x.rpe}/10`:'',x.note?`Notiz: ${x.note}`:''].filter(Boolean).join('\n');
+ $('d_done').hidden=$('d_edit').hidden=!!a||preview();
+ if(x)$('d_done').textContent=x.done?'Doch nicht erledigt':'Erledigt';
+}
+$('cal').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;sel={...b.dataset};fillDialog();$('dlg').showModal()};
+$('d_close').onclick=()=>$('dlg').close();
+$('d_done').onclick=()=>{const x=weeks[sel.w].sessions.find(s=>s.id===sel.s);x.done=!x.done;if(!x.done)delete x.garmin;saveWeek(sel.w);$('dlg').close();render()};
+$('d_edit').onclick=()=>{cur=sel.w;open.add(sel.s);$('dlg').close();show('woche');renderWeek()};
+
+/* ---------- Bedienung ---------- */
+function show(v){if(!['kalender','analyse','woche','plan','stationen'].includes(v))v='kalender';for(const s of document.querySelectorAll('main section'))s.hidden=s.id!=='v-'+v;for(const b of document.querySelectorAll('nav button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(location.hash!=='#'+v)history.replaceState(null,'','#'+v);}
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)};
+window.onhashchange=()=>show(location.hash.slice(1));
+$('prev').onclick=()=>{cur=keys()[keys().indexOf(cur)-1];open.clear();renderWeek()};
+$('next').onclick=()=>{cur=keys()[keys().indexOf(cur)+1];open.clear();renderWeek()};
+$('plan').onclick=e=>{const b=e.target.closest('[data-k]');if(b){cur=b.dataset.k;show('woche');renderWeek();scrollTo(0,0)}};
+const find=el=>weeks[cur].sessions.find(x=>x.id===el.closest('[data-id]').dataset.id);
+$('list').addEventListener('click',e=>{
+ if(preview())return;
+ const t=e.target.closest('.tick'),del=e.target.closest('.del');
+ if(t){const x=find(t);x.done=!x.done;if(!x.done)delete x.garmin;saveWeek(cur);render();}
+ if(del){if(!del.dataset.sure){del.dataset.sure=1;del.textContent='Wirklich löschen?';return}const x=find(del);weeks[cur].sessions=weeks[cur].sessions.filter(y=>y!==x);saveWeek(cur);render();}
+});
+$('list').addEventListener('change',e=>{const f=e.target.dataset.f;if(!f)return;const x=find(e.target);x[f]=f==='day'?+e.target.value:e.target.value;if(f==='title'||f==='detail')x.own=true;saveWeek(cur);});
+$('list').addEventListener('toggle',e=>{const id=e.target.closest('[data-id]')?.dataset.id;if(id)e.target.open?open.add(id):open.delete(id)},true);
+document.addEventListener('focusout',()=>setTimeout(()=>{if(!typing()&&!document.activeElement?.closest('#list,#stations'))render()},150));
+$('add').onclick=()=>{const id='own'+Date.now();weeks[cur].sessions.push({id,day:2,title:'Eigene Einheit',detail:'',done:false,own:true});open.add(id);saveWeek(cur);render();};
+function writePlan(c,from){
+ const start=from&&Object.keys(weeks).length?Object.keys(weeks).sort()[0]:firstWeek();
+ const fresh=buildPlan(start,c.race,c.per),now=mon(today);
+ for(const k of new Set([...Object.keys(weeks),...Object.keys(fresh)])){
+  if(from&&k<now)continue;
+  const keep=(weeks[k]?.sessions||[]).filter(x=>x.done||x.own),ids=new Set(keep.map(x=>x.id));
+  if(!fresh[k]&&!keep.length){delete weeks[k];save(()=>db.doc('weeks/'+k).delete());continue}
+  weeks[k]={phase:fresh[k]?.phase||weeks[k].phase,sessions:[...keep,...(fresh[k]?.sessions||[]).filter(x=>!ids.has(x.id))]};
+  saveWeek(k);
+ }
+ cfg=c;save(()=>db.doc('app/config').set(c));cur=null;render();
+}
+const validRace=r=>r&&r>=add(firstWeek(),14);
+$('s_race').value=DEF.race;
+$('s_race').onchange=$('s_n').onchange=()=>{if(validRace(conf().race)){msg('');render()}else msg('Der Renntag muss mindestens zwei Wochen nach Planstart liegen.')};
+$('create').onclick=()=>{const c=conf();if(!validRace(c.race))return msg('Der Renntag muss mindestens zwei Wochen nach Planstart liegen.');writePlan(c,false)};
+$('regen').onclick=()=>{const c={...cfg,race:$('c_race').value,per:+$('c_n').value};if(!c.race||c.race<today)return msg('Bitte einen Renntag in der Zukunft wählen.');writePlan(c,true);show('woche')};
+$('cat').onchange=e=>{if(cfg){cfg={...cfg,cat:e.target.value};const c=cfg;save(()=>db.doc('app/config').set(c));}else DEF.cat=e.target.value;e.target.blur();render()};
+$('stations').addEventListener('change',e=>{
+ const id=e.target.dataset.id,m=/^(\d{1,2}):([0-5]\d)$/.exec(e.target.value.trim());if(!id)return;
+ if(!m){msg('Bitte als Minuten:Sekunden eintragen, z. B. 4:15.');return}
+ msg('');const log=[...(tests[id]?.log||[]),{date:today,s:+m[1]*60+ +m[2]}];tests[id]={log};save(()=>db.doc('tests/'+id).set({log}));e.target.blur();renderStations();
+});
+$('stations').addEventListener('click',e=>{const b=e.target.closest('.undo');if(!b)return;const id=b.dataset.id,log=tests[id].log.slice(0,-1);tests[id]={log};save(()=>db.doc('tests/'+id).set({log}));renderStations();});
+
+/* ---------- Start ---------- */
+show(location.hash.slice(1));render();
+(async()=>{
+ db=window.claude?await window.claude.use('db'):window.hyroxDb?await window.hyroxDb():null;
+ if(!db){ready=true;msg('Vorschau ohne Speicher. Öffne die App in Claude und melde dich an, damit Einträge bleiben.');render();return}
+ const got=new Set();
+ const timer=setTimeout(()=>msg('Die Daten laden gerade nicht. Bitte später noch einmal öffnen.'),10000);
+ const mark=(n,s)=>{if(!s.metadata.fromCache)got.add(n);if(got.size===5&&!ready){ready=true;clearTimeout(timer);msg('')}render()};
+ const fail=()=>msg('Die Daten konnten nicht geladen werden.');
+ db.doc('app/config').onSnapshot(s=>{cfg=s.exists?{...s.data()}:null;mark('c',s)},fail);
+ db.doc('app/garmin').onSnapshot(s=>{if(!s.exists)return;const v=s.data();G=v;render();const n=x=>Number(x).toLocaleString('de-DE',{maximumFractionDigits:1});$('gstat').textContent=[`Automatisch abgeglichen am ${pd(v.synced).toLocaleDateString('de-DE')}`,v.vo2max?`VO2max ${n(v.vo2max)}`:'',v.rhr?`Ruhepuls ${n(v.rhr)}`:'',v.weight?`Gewicht ${n(v.weight)} kg`:''].filter(Boolean).join(' · ')},()=>{});
+ db.doc('app/profile').onSnapshot(s=>{PROFILE=s.exists?s.data():null;mark('p',s)},fail);
+ db.collection('weeks').onSnapshot(s=>{weeks={};for(const d of s.docs)weeks[d.id]=structuredClone(d.data());mark('w',s)},fail);
+ db.collection('tests').onSnapshot(s=>{tests={};for(const d of s.docs)tests[d.id]=d.data();mark('t',s)},fail);
+ db.collection('activities').onSnapshot(s=>{acts={};for(const d of s.docs)for(const a of d.data().items||[])acts[a.at]=a;mark('a',s)},fail);
+})();
+</script>
+</body>
+</html>
