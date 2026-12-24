@@ -83,6 +83,14 @@ details .row{margin-bottom:10px}
 ul.acts{list-style:none;padding:0;margin:0}
 ul.acts li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
 main{padding-bottom:48px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.seg button[aria-pressed=true]{background:var(--acc);color:#111;border-color:var(--acc)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.chart h4{margin:0;font-size:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chart .now{font-size:26px;font-weight:700;font-family:'Barlow Condensed',sans-serif}
+.chart small{color:var(--mute)}
+.chart svg{display:block;width:100%;height:auto;margin-top:6px}
+.chart svg text{fill:var(--mute);font-size:11px}
 </style>
 </head>
 <body>
@@ -118,8 +126,17 @@ main{padding-bottom:48px}
   <div class="card kpi" id="overall"></div>
   <div class="kpis" id="kpis"></div>
   <p class="mute" id="gstat" style="font-size:14px">Noch kein Garmin-Abgleich.</p>
-  <h2>Trainingsstunden pro Woche</h2>
-  <div class="bars" id="hours"></div>
+  <h2>Verläufe</h2>
+  <div class="seg" id="range" role="group" aria-label="Zeitraum">
+   <button type="button" class="btn" data-n="30" aria-pressed="false">4 Wochen</button>
+   <button type="button" class="btn" data-n="90" aria-pressed="true">3 Monate</button>
+   <button type="button" class="btn" data-n="180" aria-pressed="false">6 Monate</button>
+   <button type="button" class="btn" data-n="365" aria-pressed="false">12 Monate</button>
+  </div>
+  <h3>Training</h3>
+  <div class="charts" id="tcharts"></div>
+  <h3>Erholung und Körper</h3>
+  <div class="charts" id="hcharts"></div>
   <p class="mute" style="font-size:14px">Grün = gut, Bernstein = beobachten, Rot = handeln. Die Schwellen sind Faustregeln, keine medizinische Bewertung. Puls-Auswertung nutzt den Durchschnitt je Aktivität.</p>
  </section>
  <section id="v-woche" hidden>
@@ -206,7 +223,7 @@ const PH={test:['Diagnostik','Ausgangswerte messen. Daraus folgen Trainingstempo
  race:['Rennwoche','Frisch ankommen.']};
 function phaseOf(i,n){const left=n-1-i;
  if(left===0)return 'race';if(left===1&&n>4)return 'taper';if(i===0)return 'test';
- if(left<=3)return 'spez';if(left%4===0&&left<8)return 'deload';return left<=7?'aufbau':'basis';}
+ if(left<=3)return 'spez';if(n<=8)return left===4?'aufbau':'basis';if(left%4===0&&left<8)return 'deload';return left<=7?'aufbau':'basis';}
 const Z2='Zone 2: 65–75 % vom Maximalpuls, Nasenatmung oder ganze Sätze möglich.';
 function sessions(ph,i,per,left){
  const S=(id,day,title,...l)=>({id,day,title,detail:l.join('\n'),done:false});
@@ -346,7 +363,7 @@ function buildPlan(start,race,per){
 }
 
 /* ---------- Zustand ---------- */
-const DEF={race:'2027-03-16',per:5,cat:'pro'};
+const DEF={race:'2027-02-16',per:5,cat:'pro'};
 let cfg=null,weeks={},tests={},acts={},db=null,ready=false,cur=null,open=new Set();
 const preview=()=>!cfg;
 const conf=()=>cfg||{...DEF,race:$('s_race').value||DEF.race,per:+$('s_n').value};
@@ -456,7 +473,56 @@ function analyse(){
  item('Prognose gegen 1:35',total?mmss(total):'–',total?(total<=GOAL?`${mmss(GOAL-total)} Reserve.`:`${mmss(total-GOAL)} zu langsam.`):`Es fehlen ${missing} Stationszeiten${pace?'':' und das Lauftempo'}.`,total===null?null:total<=GOAL?0:total<=GOAL+240?1:2);
  return out;
 }
+/* ---------- Verläufe mit wählbarem Zeitraum ---------- */
+let health={},range=90;
+const nfmt=(v,d=0)=>v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const paceTxt=v=>`${Math.floor(Math.round(v*60)/60)}:${String(Math.round(v*60)%60).padStart(2,'0')}`;
+const shortDay=d=>pd(d).toLocaleDateString('de-DE',{day:'numeric',month:'numeric'});
+function buckets(){
+ const byMonth=range>180,from=add(today,1-range),map=new Map();
+ for(let i=0;i<range;i++){const d=add(from,i),k=byMonth?d.slice(0,7):mon(d);if(!map.has(k))map.set(k,{k,label:byMonth?pd(k+'-01').toLocaleDateString('de-DE',{month:'short'}):shortDay(k),acts:[]});}
+ for(const a of Object.values(acts))if(a.date>=from&&a.date<=today)map.get(byMonth?a.date.slice(0,7):mon(a.date))?.acts.push(a);
+ return {list:[...map.values()],byMonth};
+}
+function chartCard(title,now,sub,svg){return `<div class="card chart"><h4>${title}<span class="now">${now}</span></h4><small>${sub}</small>${svg}</div>`;}
+/* points: [{x (0..1), v, tip}] oder Balken: [{v, tip}] */
+function draw(points,fmt,bars,left,right){
+ const W=360,H=130,L=40,R=8,T=8,B=18,vs=points.map(q=>q.v).filter(v=>v!=null);
+ if(!vs.length||(bars&&!vs.some(v=>v>0)))return '<p class="mute">Noch keine Daten in diesem Zeitraum.</p>';
+ const hi=Math.max(...vs),lo=bars?0:Math.min(...vs),rg=(hi-lo)||1,y=v=>H-B-(v-lo)/rg*(H-T-B);
+ let body='';
+ if(bars){const w=(W-L-R)/points.length;body=points.map((q,i)=>q.v?`<rect x="${(L+i*w+1).toFixed(1)}" y="${y(q.v).toFixed(1)}" width="${Math.max(1,w-2).toFixed(1)}" height="${(H-B-y(q.v)).toFixed(1)}" rx="2" fill="var(--acc)"><title>${q.tip}</title></rect>`:'').join('');}
+ else{const P=points.filter(q=>q.v!=null),x=q=>L+q.x*(W-L-R);body=`<polyline fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round" points="${P.map(q=>`${x(q).toFixed(1)},${y(q.v).toFixed(1)}`).join(' ')}"/>`+P.map(q=>`<circle cx="${x(q).toFixed(1)}" cy="${y(q.v).toFixed(1)}" r="${P.length>60?1.5:3}" fill="var(--acc)"><title>${q.tip}</title></circle>`).join('');}
+ const grid=[hi,lo].map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-4}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join('');
+ return `<svg viewBox="0 0 ${W} ${H}" role="img">${grid}${body}<text x="${L}" y="${H-4}">${left}</text><text x="${W-R}" y="${H-4}" text-anchor="end">${right}</text></svg>`;
+}
+function renderCharts(){
+ const {list,byMonth}=buckets(),unit=byMonth?'Monat':'Woche',run=a=>/run/.test(a.type||'');
+ const L=list[0].label,R=list[list.length-1].label,sum=(l,f)=>l.reduce((s,a)=>s+(+f(a)||0),0);
+ const barCard=(title,f,d,suffix)=>{const vals=list.map(f),total=vals.reduce((a,b)=>a+b,0);
+  return chartCard(title,`${nfmt(total,d)}${suffix}`,`Summe · Ø ${nfmt(total/vals.length,d)}${suffix} je ${unit}`,draw(vals.map((v,i)=>({v,tip:`${unit} ${list[i].label}: ${nfmt(v,d)}${suffix}`})),v=>nfmt(v),true,L,R));};
+ const lineCard=(title,vals,fmt,sub)=>{const P=vals.map((v,i)=>({x:vals.length>1?i/(vals.length-1):0,v,tip:v==null?'':`${list[i].label}: ${fmt(v)}`})),last=[...vals].reverse().find(v=>v!=null);
+  return chartCard(title,last==null?'–':fmt(last),sub,draw(P,fmt,false,L,R));};
+ const pace=list.map(b=>{const r=b.acts.filter(a=>run(a)&&a.km>0.5);const km=sum(r,a=>a.km);return km?sum(r,a=>a.min)/km:null;});
+ const hr=list.map(b=>{const r=b.acts.filter(a=>run(a)&&a.hr>0&&a.min>0);const m=sum(r,a=>a.min);return m?sum(r,a=>a.hr*a.min)/m:null;});
+ $('tcharts').innerHTML=
+  barCard('Laufkilometer',b=>sum(b.acts.filter(run),a=>a.km),1,' km')+
+  barCard('Trainingsstunden',b=>sum(b.acts,a=>a.min)/60,1,' h')+
+  barCard('Einheiten',b=>b.acts.length,0,'')+
+  barCard('Trainingsbelastung',b=>sum(b.acts,a=>a.load),0,'')+
+  lineCard('Lauftempo',pace,v=>paceTxt(v),`Ø min/km je ${unit} · tiefer ist schneller`)+
+  lineCard('Puls beim Laufen',hr,v=>nfmt(v),`Ø Schläge je ${unit}`);
+ const from=add(today,1-range),days=Array.from({length:range},(_,i)=>add(from,i));
+ const dayCard=(title,key,d,suffix,scale=1)=>{const vals=days.map(k=>health[k]?.[key]!=null?health[k][key]*scale:null),have=vals.filter(v=>v!=null),fmt=v=>nfmt(v,d);
+  const P=vals.map((v,i)=>({x:i/(range-1),v,tip:v==null?'':`${shortDay(days[i])}: ${fmt(v)}${suffix}`}));
+  return chartCard(title,have.length?fmt(have[have.length-1])+suffix:'–',have.length?`zuletzt · Ø ${fmt(have.reduce((a,b)=>a+b,0)/have.length)}${suffix} im Zeitraum`:'',draw(P,fmt,false,shortDay(from),shortDay(today)));};
+ $('hcharts').innerHTML=dayCard('Schlaf','sleep_s',1,' h',1/3600)+dayCard('Schlafscore','sleep_score',0,'')+dayCard('HRV über Nacht','hrv',0,' ms')+dayCard('Ruhepuls','rhr',0,'')+
+  dayCard('Body Battery Höchstwert','bb_max',0,'')+dayCard('Stress','stress',0,'')+dayCard('Schritte','steps',0,'')+dayCard('Gewicht','weight',1,' kg')+dayCard('VO2max','vo2',1,'');
+}
+$('range').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(!b)return;range=+b.dataset.n;for(const o of $('range').children)o.setAttribute('aria-pressed',o===b);renderCharts();});
+
 function renderAnalysis(){
+ renderCharts();
  const L=analyse(),known=L.filter(x=>x.level!==null),bad=known.filter(x=>x.level===2),warn=known.filter(x=>x.level===1);
  const level=!known.length?null:bad.length?2:warn.length>=2?1:0;
  const head=level===null?'Noch keine Daten für eine Einschätzung':level===2?`Nicht auf Kurs: ${bad.map(x=>x.title).join(', ')}`:level===1?`Mit Abstrichen auf Kurs. Beobachten: ${warn.map(x=>x.title).join(', ')}`:'Auf Kurs';
@@ -464,8 +530,6 @@ function renderAnalysis(){
  for(const id of ['overall','verdict']){$(id).className='card kpi '+(level===null?'':'l'+level);$(id).innerHTML=`<h3>${esc(head)}</h3><span class="mute">${esc(why)}</span>`;}
  $('verdict').hidden=level===null;
  $('kpis').innerHTML=L.map(x=>`<div class="card kpi ${x.level===null?'':'l'+x.level}"><span class="mute">${esc(x.title)}</span><b>${esc(x.value)}</b><span class="mute">${esc(x.text)}</span></div>`).join('');
- const wk=Array.from({length:10},(_,i)=>add(mon(today),-7*(9-i))),hrs=wk.map(k=>Object.values(acts).filter(a=>a.min>=20&&mon(a.date)===k).reduce((s,a)=>s+a.min,0)/60),max=Math.max(1,...hrs);
- $('hours').innerHTML=wk.map((k,i)=>`<div><span>${hrs[i]?hrs[i].toLocaleString('de-DE',{maximumFractionDigits:1}):''}</span><i style="height:${hrs[i]/max*80}px"></i><span>${de(k).slice(0,5)}</span></div>`).join('');
 }
 $('verdict').onclick=()=>show('analyse');
 
@@ -581,6 +645,7 @@ show(location.hash.slice(1));render();
  db.doc('app/profile').onSnapshot(s=>{PROFILE=s.exists?s.data():null;mark('p',s)},fail);
  db.collection('weeks').onSnapshot(s=>{weeks={};for(const d of s.docs)weeks[d.id]=structuredClone(d.data());mark('w',s)},fail);
  db.collection('tests').onSnapshot(s=>{tests={};for(const d of s.docs)tests[d.id]=d.data();mark('t',s)},fail);
+ db.collection('health').onSnapshot(s=>{health={};for(const d of s.docs)Object.assign(health,d.data().days||{});render()},()=>{});
  db.collection('activities').onSnapshot(s=>{acts={};for(const d of s.docs)for(const a of d.data().items||[])acts[a.at]=a;mark('a',s)},fail);
 })();
 </script>
